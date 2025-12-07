@@ -1,128 +1,134 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@forge/bridge';
+import HeaderBar from './components/HeaderBar';
+import FiltersBar from './components/FiltersBar';
+import ProjectsTable from './components/ProjectsTable';
 import './App.css';
 
-
 function App() {
-    const [projects, setProjects] = useState([]);
-    const [filteredProjects, setFilteredProjects] = useState([]);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
+  const [projects, setProjects] = useState([]);
+  const [users, setUsers] = useState([]);
 
-    // 1. Load projects from backend on first render
-    useEffect(() => {
-        const loadProjects = async () => {
-            try {
-                const data = await invoke('getProjects'); 
-                console.log(data);// calls backend resolver
-                setProjects(data);
-                setFilteredProjects(data || []);
-            } catch (err) {
-                console.error(err);
-                setError('Unable to load projects. Check Forge logs.');
-            } finally {
-                setLoading(false);
-            }
-        };
+  const [selectedProjects, setSelectedProjects] = useState([]);
+  const [selectedUsers, setSelectedUsers] = useState([]);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
-        loadProjects();
-    }, []);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-    // 2. Filter when searchTerm or projects change
-    useEffect(() => {
-        const term = searchTerm.trim().toLowerCase();
+  const [worklogs, setWorklogs] = useState([]);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchLoading, setSearchLoading] = useState(false);
 
-        // If input is empty or 'all', show everything
-        if (!term || term === 'all') {
-            setFilteredProjects(projects);
-            return;
-        }
+  // Load projects + users on first render
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [projectsData, usersData] = await Promise.all([
+          invoke('getProjects'),
+          invoke('getUsers'),
+        ]);
+        setProjects(projectsData || []);
+        setUsers(usersData || []);
+      } catch (err) {
+        console.error(err);
+        setError('Unable to load data. Check Forge logs.');
+      } finally {
+        setLoading(false);
+      }
+    };
 
-        const list = projects.filter((p) => {
-            const name = (p.name || '').toLowerCase();
-            const key = (p.key || '').toLowerCase();
-            return name.includes(term) || key.includes(term);
-        });
+    load();
+  }, []);
 
-        setFilteredProjects(list);
-    }, [searchTerm, projects]);
+  // Options for react-select
+  const projectOptions = useMemo(
+    () =>
+      projects.map((p) => ({
+        value: p.key,
+        label: `${p.key} — ${p.name}`,
+        raw: p,
+      })),
+    [projects]
+  );
 
-    return (
-        <div className="page">
-            <div className="card">
-                <h1 className="title">Jira Projects</h1>
+  const userOptions = useMemo(
+    () =>
+      users.map((u) => ({
+        value: u.accountId,
+        label: u.displayName,
+        raw: u,
+      })),
+    [users]
+  );
 
-                <div className="filter-row">
-                    <input
-                        className="filter-input"
-                        placeholder="Type project name/key or 'all'"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                    <button
-                        className="clear-btn"
-                        type="button"
-                        onClick={() => setSearchTerm('')}
-                    >
-                        Clear
-                    </button>
-                </div>
+  const fetchWorklogs = async () => {
+    // User requested flexible filtering.
+    // We require at least a Date Range to avoid fetching too much data.
+    if (!fromDate || !toDate) {
+      setError('Please select a Date Range.');
+      return;
+    }
 
-                {loading && <div className="message">Loading projects…</div>}
-                {error && <div className="message error">{error}</div>}
+    setSearchLoading(true);
+    setError('');
+    setWorklogs([]); // Clear previous results
 
-                {!loading && !error && (
-                    <>
-                        <div className="summary">
-                            Showing {filteredProjects.length} of {projects.length} projects
-                        </div>
+    try {
+      const data = await invoke('getWorklogs', {
+        projectKeys: selectedProjects ? selectedProjects.map(p => p.value) : [],
+        userIds: selectedUsers ? selectedUsers.map(u => u.value) : [],
+        fromDate,
+        toDate
+      });
+      setWorklogs(data);
+      setHasSearched(true);
+    } catch (err) {
+      console.error(err);
+      setError('Failed to fetch worklogs.');
+    } finally {
+      setSearchLoading(false);
+    }
+  };
 
-                        <div className="table-wrapper">
-                            <table className="projects-table">
-                                <thead>
-                                    <tr>
-                                        <th>Key</th>
-                                        <th>Name</th>
-                                        <th>Category</th>
-                                        <th>Type</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {filteredProjects.map((p) => (
-                                        <tr key={p.id}>
-                                            <td>{p.key}</td>
-                                            <td className="project-name">
-                                                {p.avatarUrls?.['16x16'] && (
-                                                    <img
-                                                        className="avatar"
-                                                        src={p.avatarUrls['16x16']}
-                                                        alt=""
-                                                    />
-                                                )}
-                                                {p.name}
-                                            </td>
-                                            <td>{p.projectCategory?.name || '-'}</td>
-                                            <td>{p.style || '-'}</td>
-                                        </tr>
-                                    ))}
+  return (
+    <div className="page">
+      <div className="card">
+        {/* Header: title + export */}
+        <HeaderBar title="Worklog Report" rows={worklogs} />
 
-                                    {filteredProjects.length === 0 && (
-                                        <tr>
-                                            <td colSpan="4" className="message">
-                                                No projects match your search.
-                                            </td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    </>
-                )}
-            </div>
-        </div>
-    );
+        {/* Filters row (projects, users, date range) */}
+        <FiltersBar
+          projectOptions={projectOptions}
+          userOptions={userOptions}
+          selectedProjects={selectedProjects}
+          setSelectedProjects={setSelectedProjects}
+          selectedUsers={selectedUsers}
+          setSelectedUsers={setSelectedUsers}
+          fromDate={fromDate}
+          setFromDate={setFromDate}
+          toDate={toDate}
+          setToDate={setToDate}
+          onSearch={fetchWorklogs}
+        />
+
+        {/* Projects table (now Worklog table) */}
+        <ProjectsTable
+          worklogs={worklogs}
+          loading={searchLoading || loading}
+          error={error}
+          hasSearched={hasSearched}
+          fromDate={fromDate}
+          toDate={toDate}
+          selectedProjects={selectedProjects}
+          selectedUsers={selectedUsers}
+        />
+      </div>
+    </div>
+  );
 }
 
 export default App;
+
 

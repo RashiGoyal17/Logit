@@ -6,8 +6,9 @@
   "dependencies": {
     "@atlaskit/css-reset": "^6.6.2",
     "@forge/bridge": "5.9.1",
-    "react": "^16",
-    "react-dom": "^16"
+    "react": "^16.14.0",
+    "react-dom": "^16",
+    "react-select": "^5.10.2"
   },
   "devDependencies": {
     "react-scripts": "^5.0.1"

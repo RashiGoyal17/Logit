@@ -1,28 +1,28 @@
 import Resolver from '@forge/resolver';
-import { asUser,requestJira, route } from '@forge/api';
+import { asUser, requestJira, route } from '@forge/api';
+import { getProjects } from './api/projects';
+import { getUsers } from './api/users';
+import { getWorklogs } from './api/worklog';
 
 
 const resolver = new Resolver();
 
-resolver.define('getProjects', async (req) => {
-    console.log('getProjects called');
+resolver.define('getProjects', async () => {
+  return await getProjects();
+});
 
-    const response = await asUser().requestJira(route`/rest/api/3/project`, {
-        headers: {
-            'Accept': 'application/json'
-        }
-    });
+resolver.define('getUsers', async () => {
+  return await getUsers();
+});
 
-    if (!response.ok) {
-        const text = await response.text();
-        console.error('Jira API error:', response.status, text);
-        throw new Error(`Jira API error ${response.status}`);
-    }
-
-    const projects = await response.json();
-    console.log(`Fetched ${projects.length} projects`);
-    return projects;
+resolver.define('getWorklogs', async (req) => {
+  try {
+    const { projectKeys, userIds, fromDate, toDate } = req.payload;
+    return await getWorklogs({ projectKeys, userIds, fromDate, toDate });
+  } catch (error) {
+    console.error('Error in getWorklogs resolver:', error);
+    throw error;
+  }
 });
 
 export const handler = resolver.getDefinitions();
-
